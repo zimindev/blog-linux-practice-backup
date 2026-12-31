@@ -1,0 +1,1 @@
+15 3 * * * backup flock -n /tmp/shop-backup.lock /usr/local/bin/shop-backup >> /var/log/shop-backup.log 2>&1

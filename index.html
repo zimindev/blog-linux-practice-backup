@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Linux Practice: A Backup Script with Rotation | Demo</title>
+  <link rel="icon" href="data:,">
+  <link rel="canonical" href="https://blog.zimin.dev/linux-practice-backup-script-bash-rotation/">
+  <style>
+    /* demo page: background, font and form controls */
+    :root { color-scheme: dark; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; font: 1rem/1.5 system-ui, sans-serif; color: #e6edf3; background: #0d1117; }
+    a { color: #79c0ff; }
+    code { padding: 2px 6px; background: #21262d; border-radius: 5px; }
+    button { padding: 11px 20px; font: inherit; color: #fff; background: #1f6feb; border: 0; border-radius: 10px; cursor: pointer; }
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea { padding: 10px 12px; font: inherit; border: 2px solid #484f58; border-radius: 10px; }
+  </style>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<label for="code">Change the code and press Run (or Ctrl+Enter)</label>
+<textarea id="code" rows="16" spellcheck="false" autocapitalize="off">#!/bin/bash
+set -euo pipefail
+
+# ---------- settings ----------
+src=$HOME/site
+dst=$HOME/backups
+keep_daily=3
+keep_weekly=2
+
+# ---------- the script ----------
+backup() {                                      # $1 is a date
+  local day=$1 kind=daily name
+  [[ $(date -d "$day" +%u) == 7 ]] &amp;&amp; kind=weekly
+  name=$dst/$kind/site-$day.tar.gz
+  mkdir -p "$dst/$kind"
+
+  tar -czf "$name.part" -C "$(dirname "$src")" --exclude='*/cache' "$(basename "$src")"
+  gzip -t "$name.part"
+  mv "$name.part" "$name"
+  (cd "$dst/$kind" &amp;&amp; sha256sum "$(basename "$name")" &gt; "$(basename "$name").sha256")
+  echo "$day  $kind"
+}
+
+rotate() {                                      # $1 folder, $2 how many to keep
+  local old
+  [[ -d $dst/$1 ]] || return 0
+  find "$dst/$1" -name '*.tar.gz' | sort -r | tail -n +$(($2 + 1)) | while read -r old; do
+    rm -- "$old" "$old.sha256"
+    echo "            removed $(basename "$old")"
+  done
+}
+
+check() {                                       # restore the last one somewhere aside
+  local last test
+  last=$(find "$dst" -name '*.tar.gz' -printf '%f %p\n' | sort | tail -1 | cut -d' ' -f2)
+  (cd "$(dirname "$last")" &amp;&amp; sha256sum --quiet -c "$(basename "$last").sha256")
+  test=$(mktemp -d)
+  tar -xzf "$last" -C "$test"
+  diff -r --exclude=cache "$src" "$test/site" &amp;&amp; echo "Restored and compared: $(basename "$last")"
+  rm -r "$test"
+}
+
+# ---------- ten nights ----------
+mkdir -p "$src/cache" &amp;&amp; echo tmp &gt; "$src/cache/x"
+for n in {0..9}; do
+  echo "news $n" &gt;&gt; "$src/index.html"
+  backup "$(date -d "2027-01-11 + $n days" +%F)"
+  rotate daily $keep_daily
+  rotate weekly $keep_weekly
+done
+
+echo; check
+tree --noreport "$dst"</textarea>
+<button type="button" id="run">▶ Run</button>
+<span id="status" role="status">A saved result. Run starts a real Linux (29 MB, once)</span>
+<pre id="output" tabindex="0">
+2027-01-11  daily
+2027-01-12  daily
+2027-01-13  daily
+2027-01-14  daily
+            removed site-2027-01-11.tar.gz
+2027-01-15  daily
+            removed site-2027-01-12.tar.gz
+2027-01-16  daily
+            removed site-2027-01-13.tar.gz
+2027-01-17  weekly
+2027-01-18  daily
+            removed site-2027-01-14.tar.gz
+2027-01-19  daily
+            removed site-2027-01-15.tar.gz
+2027-01-20  daily
+            removed site-2027-01-16.tar.gz
+
+Restored and compared: site-2027-01-20.tar.gz
+/home/friend/backups
+├── daily
+│   ├── site-2027-01-18.tar.gz
+│   ├── site-2027-01-18.tar.gz.sha256
+│   ├── site-2027-01-19.tar.gz
+│   ├── site-2027-01-19.tar.gz.sha256
+│   ├── site-2027-01-20.tar.gz
+│   └── site-2027-01-20.tar.gz.sha256
+└── weekly
+    ├── site-2027-01-17.tar.gz
+    └── site-2027-01-17.tar.gz.sha256
+</pre>
+  <script src="script.js"></script>
+</body>
+</html>
